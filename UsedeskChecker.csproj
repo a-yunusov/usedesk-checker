@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+	<PropertyGroup>
+		<!-- Тип приложения: WinExe — окно без консоли -->
+		<OutputType>WinExe</OutputType>
+
+		<!-- Целевая платформа: .NET 8.0 с поддержкой Windows Forms -->
+		<TargetFramework>net8.0-windows</TargetFramework>
+
+		<!-- Включаем поддержку nullable-типов (int?) -->
+		<Nullable>enable</Nullable>
+
+		<!-- Автоматическое подключение стандартных using -->
+		<ImplicitUsings>enable</ImplicitUsings>
+
+		<!-- Включаем Windows Forms -->
+		<UseWindowsForms>true</UseWindowsForms>
+	</PropertyGroup>
+	<ItemGroup>
+	  <None Remove="config.json" />
+	</ItemGroup>
+	<ItemGroup>
+	  <EmbeddedResource Include="config.json">
+	    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+	  </EmbeddedResource>
+	</ItemGroup>
+</Project>

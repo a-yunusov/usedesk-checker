@@ -1,0 +1,46 @@
+# Build results
+/[Dd]ebug/
+/[Dd]ebugPublic/
+/[Rr]elease/
+/[Rr]eleases/
+/[Ww]in[Oo]ut/
+x64/
+x86/
+bld/
+[Bb]in/
+[Bb]uild/
+obj/
+
+# Visual Studio files
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+.vs/
+
+# Resharper
+_UpgradeReport_Files/
+*.ReSharper
+*.DotSettings
+
+# IDEs
+.vscode/
+.idea/
+
+# Log files
+*.log
+
+# NuGet
+packages/
+*.nupkg
+
+# .NET
+[Dd]ebug*/
+[Rr]elease*/
+*.localstorage
+build/
+
+# Other
+autoexe/
+config.json
+Properties/
