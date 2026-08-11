@@ -14,9 +14,14 @@
 
 		<!-- Включаем Windows Forms -->
 		<UseWindowsForms>true</UseWindowsForms>
+
+		<!-- Иконка самого exe -->
+		<ApplicationIcon>tray.ico</ApplicationIcon>
 	</PropertyGroup>
 	<ItemGroup>
 	  <None Remove="config.json" />
+		<!-- иконка внутри exe для трея -->
+		<EmbeddedResource Include="tray.ico" />
 	</ItemGroup>
 	<ItemGroup>
 	  <EmbeddedResource Include="config.json">

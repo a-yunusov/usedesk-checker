@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Timer = System.Windows.Forms.Timer;
 using System.Windows.Forms;
+using System.Reflection;
 
 public class AppConfig
 {
@@ -40,6 +41,7 @@ public class MainForm : Form
     private Timer checkTimer;
     private Ticket[] lastTickets = null;
     private NotifyIcon trayIcon;
+    private static readonly string ConfigFile = Path.Combine(AppContext.BaseDirectory, "config.json");
 
     public MainForm()
     {
@@ -81,11 +83,24 @@ public class MainForm : Form
 
         trayIcon = new NotifyIcon
         {
-            Icon = SystemIcons.Application,
+            Icon = LoadIcon(),
             Text = "Usedesk Checker",
             ContextMenuStrip = menu,
             Visible = true
         };
+    }
+
+    private Icon LoadIcon()
+    {
+        try
+        {
+            using var stream = Assembly.GetExecutingAssembly()
+                .GetManifestResourceStream("UsedeskChecker.tray.ico");
+            if (stream != null)
+                return new Icon(stream);
+        }
+        catch { }
+        return SystemIcons.Application; // запасной вариант, если ресурс не нашёлся
     }
 
     // Открывает диалог настроек. true — если сохранили, false — если отменили
@@ -105,8 +120,7 @@ public class MainForm : Form
 
     private void SaveConfig(AppConfig cfg)
     {
-        var options = new JsonSerializerOptions { WriteIndented = true };
-        File.WriteAllText("config.json", JsonSerializer.Serialize(cfg, options));
+        File.WriteAllText(ConfigFile, JsonSerializer.Serialize(cfg, AppJsonContext.Default.AppConfig));
     }
 
     private async Task CheckTicketsAsync()
@@ -124,8 +138,7 @@ public class MainForm : Form
             if (!response.IsSuccessStatusCode) return;
 
             var responseBody = await response.Content.ReadAsStringAsync();
-            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var tickets = JsonSerializer.Deserialize<Ticket[]>(responseBody, options);
+            var tickets = JsonSerializer.Deserialize(responseBody, AppJsonContext.Default.TicketArray);
 
             var notification = Application.OpenForms
                 .OfType<NotificationForm>()
@@ -179,8 +192,6 @@ public class MainForm : Form
 
     private AppConfig LoadConfig()
     {
-        const string ConfigFile = "config.json";
-
         try
         {
             if (!File.Exists(ConfigFile))
@@ -190,8 +201,7 @@ public class MainForm : Form
             }
 
             var json = File.ReadAllText(ConfigFile);
-            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-            var config = JsonSerializer.Deserialize<AppConfig>(json, options);
+            var config = JsonSerializer.Deserialize(json, AppJsonContext.Default.AppConfig);
 
             if (string.IsNullOrWhiteSpace(config?.ApiToken))
             {
