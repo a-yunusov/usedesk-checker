@@ -1,186 +1,135 @@
-// Пространства имён для работы с графикой и формами
 using System;
 using System.Drawing;
-using System.Linq;
 using System.Windows.Forms;
+using System.Text.RegularExpressions;
 
-// Класс всплывающего уведомления
-// Появляется в правом нижнем углу, показывает список тикетов
 public class NotificationForm : Form
 {
-    // Таймер для автоматического закрытия окна через 59 секунд
-    private System.Windows.Forms.Timer closeTimer;
-    // Контейнер для размещения заголовка и строк с тикетами
     private FlowLayoutPanel contentPanel;
 
-    // Конструктор: создаёт окно с заголовком и списком тикетов
-    public NotificationForm(string title, string ticketInfo, Ticket[] tickets)
+    public NotificationForm(string title, Ticket[] tickets)
     {
-        // Настройки формы
-        this.Text = ""; // Нет заголовка
-        this.Size = new Size(220, 120); // Размер окна
-        this.StartPosition = FormStartPosition.Manual; // Своя позиция
-        this.FormBorderStyle = FormBorderStyle.None; // Без рамок
-        this.BackColor = Color.FromArgb(51, 51, 51); // Серый фон
-        this.Opacity = 0.9; // Прозрачность
-        this.ShowInTaskbar = false; // Не показывать в панели задач
+        this.Text = "";
+        this.StartPosition = FormStartPosition.Manual;
+        this.FormBorderStyle = FormBorderStyle.None;
+        this.BackColor = Color.FromArgb(51, 51, 51);
+        this.Opacity = 0.9;
+        this.ShowInTaskbar = false;
+        this.Size = new Size(220, 120); // РёСЃС…РѕРґРЅР°СЏ С€РёСЂРёРЅР°
 
-        // Позиционирование: правый нижний угол экрана
-        var screen = Screen.PrimaryScreen.WorkingArea;
-        this.Location = new Point(
-            screen.Right - this.Width - 0, // Прижато к правому краю
-            screen.Bottom - this.Height - 0 // Прижато к нижнему краю
-        );
-
-        // Панель для вертикального размещения элементов
+        // 1. Р’ РёРЅРёС†РёР°Р»РёР·Р°С†РёРё contentPanel РґРѕР±Р°РІСЊ AutoScroll:
         contentPanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
-            AutoSize = true,
             WrapContents = false,
+            AutoScroll = true,          // в†ђ РґРѕР±Р°РІРёС‚СЊ
             FlowDirection = FlowDirection.TopDown,
-            Padding = new Padding(12, 12, 12, 30),
+            Padding = new Padding(12, 12, 12, 12),
             BackColor = Color.Transparent
         };
-
-        // Заголовок уведомления
-        var headerLabel = new Label
-        {
-            Text = title,
-            Font = new Font("Segoe UI", 9, FontStyle.Bold),
-            ForeColor = Color.White,
-            AutoSize = true,
-            Margin = new Padding(0, 0, 0, 8)
-        };
-        contentPanel.Controls.Add(headerLabel);
-
-        // Добавляем каждую строку тикета
-        foreach (var ticket in tickets)
-        {
-            var ticketLabel = new Label
-            {
-                // Отображаем ID и сокращённую тему
-                Text = $"# {ticket.Id} - {Truncate(ticket.Subject, 17)}",
-                Font = new Font("Segoe UI", 9),
-                ForeColor = Color.White,
-                AutoSize = true,
-                Cursor = Cursors.Hand, // Курсор "рука"
-                Margin = new Padding(0, 2, 0, 2),
-                Tag = ticket.Id // Сохраняем ID для открытия в браузере
-            };
-
-            // При наведении — подчёркивание
-            ticketLabel.MouseEnter += (s, e) =>
-            {
-                var lbl = (Label)s;
-                lbl.Font = new Font(lbl.Font, FontStyle.Underline);
-            };
-
-            // При уходе — снятие подчёркивания
-            ticketLabel.MouseLeave += (s, e) =>
-            {
-                var lbl = (Label)s;
-                lbl.Font = new Font(lbl.Font, FontStyle.Regular);
-            };
-
-            // При клике — открываем тикет в браузере
-            ticketLabel.Click += (s, e) =>
-            {
-                int id = (int)((Label)s).Tag;
-                OpenInBrowser(id);
-                this.Close(); // Закрываем уведомление
-            };
-
-            contentPanel.Controls.Add(ticketLabel);
-        }
-
-        // Добавляем панель на форму
         this.Controls.Add(contentPanel);
 
-        // Обработчик клика по любой области окна
+        UpdateContent(title, tickets);
+
+        // РџСЂРёР¶Р°С‚Рѕ Рє РїСЂР°РІРѕРјСѓ РЅРёР¶РЅРµРјСѓ СѓРіР»Сѓ Р‘Р•Р— Р·Р°Р·РѕСЂРѕРІ
+        var screen = Screen.PrimaryScreen.WorkingArea;
+        this.Location = new Point(
+            screen.Right - this.Width,
+            screen.Bottom - this.Height);
+
         this.MouseClick += (s, e) =>
         {
-            // Получаем контрол, по которому кликнули
             var clicked = this.GetChildAtPoint(e.Location);
-            // Если клик НЕ по строке с тикетом — закрываем окно
             if (clicked == null || !IsTicketLabel(clicked))
                 this.Close();
         };
-
-        // Таймер: закрыть окно через 59 секунд
-        closeTimer = new System.Windows.Forms.Timer();
-        closeTimer.Interval = 59000;
-        closeTimer.Tick += (s, e) => this.Close();
-        closeTimer.Start();
     }
 
-    // Обновляет содержимое уведомления (при появлении новых тикетов)
-    public void UpdateContent(string title, string message, Ticket[] tickets)
+public void UpdateContent(string title, Ticket[] tickets)
+{
+    if (contentPanel == null) return;
+    contentPanel.Controls.Clear();
+
+    contentPanel.Controls.Add(new Label
     {
-        if (contentPanel == null) return;
+        Text = title,
+        Font = new Font("Segoe UI", 9, FontStyle.Bold),
+        ForeColor = Color.White,
+        AutoSize = true,
+        Margin = new Padding(0, 0, 0, 8)
+    });
 
-        contentPanel.Controls.Clear();
+    var labelFont = new Font("Segoe UI", 9);
+    int lineHeight = TextRenderer.MeasureText("РўРµСЃС‚", labelFont).Height;
+    // РЁРёСЂРёРЅР° С‚РµРєСЃС‚Р° = С€РёСЂРёРЅР° РѕРєРЅР° РјРёРЅСѓСЃ Р±РѕРєРѕРІС‹Рµ РѕС‚СЃС‚СѓРїС‹ РїР°РЅРµР»Рё
+    int maxWidth = this.ClientSize.Width - contentPanel.Padding.Horizontal;
 
-        var headerLabel = new Label
+    foreach (var ticket in tickets)
+    {
+        var ticketLabel = new Label
         {
-            Text = title,
-            Font = new Font("Segoe UI", 9, FontStyle.Bold),
+            Text = $"# {ticket.Id} вЂ” {CleanSubject(ticket.Subject)}",
+            Font = labelFont,
             ForeColor = Color.White,
-            AutoSize = true,
-            Margin = new Padding(0, 0, 0, 8)
+            AutoSize = false,      // С„РёРєСЃРёСЂРѕРІР°РЅРЅС‹Р№ СЂР°Р·РјРµСЂ вЂ” РїРµСЂРµРЅРѕСЃРѕРІ РЅРµС‚
+            AutoEllipsis = true,   // РІСЃС‘, С‡С‚Рѕ РЅРµ РІР»РµР·Р»Рѕ, Р·Р°РјРµРЅСЏРµС‚СЃСЏ РЅР° "вЂ¦"
+            Width = maxWidth,
+            Height = lineHeight,
+            Cursor = Cursors.Hand,
+            Margin = new Padding(0, 2, 0, 2),
+            Tag = ticket.Id
         };
-        contentPanel.Controls.Add(headerLabel);
 
-        foreach (var ticket in tickets)
+        ticketLabel.MouseEnter += (s, e) =>
         {
-            var ticketLabel = new Label
-            {
-                Text = $"# {ticket.Id} — {Truncate(ticket.Subject, 35)}",
-                Font = new Font("Segoe UI", 9),
-                ForeColor = Color.Black, // Ошибка: лучше White
-                AutoSize = true,
-                Cursor = Cursors.Hand,
-                Margin = new Padding(0, 2, 0, 2),
-                Tag = ticket.Id
-            };
+            var lbl = (Label)s;
+            lbl.Font = new Font(lbl.Font, FontStyle.Underline);
+        };
+        ticketLabel.MouseLeave += (s, e) =>
+        {
+            var lbl = (Label)s;
+            lbl.Font = new Font(lbl.Font, FontStyle.Regular);
+        };
+        ticketLabel.Click += (s, e) =>
+        {
+            OpenInBrowser((int)((Label)s).Tag);
+            this.Close();
+        };
 
-            ticketLabel.MouseEnter += (s, e) =>
-            {
-                var lbl = (Label)s;
-                lbl.Font = new Font(lbl.Font, FontStyle.Underline);
-            };
-
-            ticketLabel.MouseLeave += (s, e) =>
-            {
-                var lbl = (Label)s;
-                lbl.Font = new Font(lbl.Font, FontStyle.Regular);
-            };
-
-            ticketLabel.Click += (s, e) =>
-            {
-                int id = (int)((Label)s).Tag;
-                OpenInBrowser(id);
-                this.Close();
-            };
-
-            contentPanel.Controls.Add(ticketLabel);
-        }
+        contentPanel.Controls.Add(ticketLabel);
     }
 
-    // Перезапускает таймер закрытия (при обновлении)
-    public void RestartTimer()
+        // Р’С‹СЃРѕС‚Р° РїРѕРґСЃС‚СЂР°РёРІР°РµС‚СЃСЏ РїРѕРґ РєРѕР»РёС‡РµСЃС‚РІРѕ С‚РёРєРµС‚РѕРІ (РјРёРЅРёРјСѓРј 120)
+        // 2. Р’ UpdateContent Р·Р°РјРµРЅРё С…РІРѕСЃС‚ (СЂР°СЃС‡С‘С‚ РІС‹СЃРѕС‚С‹) РЅР°:
+        var screen = Screen.PrimaryScreen.WorkingArea;
+
+        int height = contentPanel.Padding.Vertical;
+        foreach (Control c in contentPanel.Controls)
+            height += c.Height + c.Margin.Vertical;
+
+        // РќРµ РІС‹С€Рµ СЌРєСЂР°РЅР°, РЅРµ РЅРёР¶Рµ 120
+        this.Height = Math.Min(screen.Height - 20, Math.Max(120, height));
+
+        // Р—Р°РЅРѕРІРѕ РїСЂРёР¶РёРјР°РµРј Рє СѓРіР»Сѓ вЂ” РѕРєРЅРѕ СЂР°СЃС‚С‘С‚ РІРІРµСЂС…, Р° РЅРµ Р·Р° СЌРєСЂР°РЅ
+        this.Location = new Point(screen.Right - this.Width, screen.Bottom - this.Height);
+    }
+
+    // Р РґРѕР±Р°РІР»СЏРµС€СЊ РјРµС‚РѕРґ СЂСЏРґРѕРј СЃ Truncate:
+    private string CleanSubject(string subject)
     {
-        closeTimer?.Stop();
-        closeTimer?.Start();
+        if (string.IsNullOrEmpty(subject)) return "Р‘РµР· С‚РµРјС‹";
+
+        // РЈРґР°Р»СЏРµС‚ "[Ticket#123456]" РІ РЅР°С‡Р°Р»Рµ С‚РµРјС‹ (СЂРµРіРёСЃС‚СЂ РЅРµ РІР°Р¶РµРЅ)
+        var cleaned = Regex.Replace(subject, @"^\s*\[Ticket#\d+\]\s*", "", RegexOptions.IgnoreCase);
+
+        return string.IsNullOrWhiteSpace(cleaned) ? "Р‘РµР· С‚РµРјС‹" : cleaned;
     }
 
-    // Проверяет, является ли контрол строкой с тикетом
     private bool IsTicketLabel(Control control)
     {
         return control is Label label && label.Tag != null;
     }
 
-    // Открывает тикет в браузере по умолчанию
     private void OpenInBrowser(int ticketId)
     {
         try
@@ -188,39 +137,28 @@ public class NotificationForm : Form
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
             {
                 FileName = $"https://secure.usedesk.ru/tickets/{ticketId}",
-                UseShellExecute = true // Обязательно для URL
+                UseShellExecute = true
             });
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РєСЂС‹С‚СЊ Р±СЂР°СѓР·РµСЂ: {ex.Message}");
+        }
     }
 
-    // Обрезает строку, если она длиннее maxLength
     private string Truncate(string value, int maxLength)
     {
-        if (string.IsNullOrEmpty(value)) return "Без темы";
-        return value.Length <= maxLength ? value : value.Substring(0, maxLength) + "…";
+        if (string.IsNullOrEmpty(value)) return "Р‘РµР· С‚РµРјС‹";
+        return value.Length <= maxLength ? value : value.Substring(0, maxLength) + "вЂ¦";
     }
 
-    // Делает окно поверх всех (но не добавляет в панель задач)
     protected override CreateParams CreateParams
     {
         get
         {
             var cp = base.CreateParams;
-            cp.ExStyle |= 0x00000008;  // WS_EX_TOPMOST — поверх всех окон
-            // cp.ExStyle |= 0x00000020;  // WS_EX_TOOLWINDOW — закомментирован, чтобы клики работали
+            cp.ExStyle |= 0x00000008; // WS_EX_TOPMOST вЂ” РїРѕРІРµСЂС… РІСЃРµС… РѕРєРѕРЅ
             return cp;
         }
-    }
-
-    // Освобождает ресурсы таймера при удалении формы
-    protected override void Dispose(bool disposing)
-    {
-        if (disposing && closeTimer != null)
-        {
-            closeTimer.Stop();
-            closeTimer.Dispose();
-        }
-        base.Dispose(disposing);
     }
 }

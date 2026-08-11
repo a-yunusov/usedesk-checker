@@ -1,152 +1,183 @@
-﻿// Подключаем пространства имён для работы с HTTP, JSON, асинхронностью и GUI
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
+using Timer = System.Windows.Forms.Timer;
 using System.Windows.Forms;
 
-// Хранение данных из config.json
 public class AppConfig
 {
     public int AgentId { get; set; }
     public string ApiToken { get; set; }
 }
 
-// Основной класс программы — точка входа и логика проверки тикетов
-public class Program
+public class Ticket
 {
-    // Единый экземпляр HttpClient для всех запросов (рекомендуется)
+    public int Id { get; set; }
+    public string Subject { get; set; }
+    public int Client_id { get; set; }
+    public string Client_name { get; set; }
+    public int? Assignee_id { get; set; }
+    public int? Group { get; set; }
+    public int Status { get; set; }
+    public string Created_at { get; set; }
+    public string Last_updated_at { get; set; }
+    public string Last_comment { get; set; }
+    public string Rights { get; set; }
+    public string Remind_at { get; set; }
+}
+
+// Скрытая главная форма — управляет всем приложением
+public class MainForm : Form
+{
     private static readonly HttpClient client = new HttpClient();
-    // URL API Usedesk для получения тикетов
     private const string ApiUrl = "https://api.usedesk.ru/tickets";
-    // Интервал между проверками — 60 секунд (1 минута)
     private const int CheckIntervalMs = 60000;
-    // Ссылка на текущее активное всплывающее окно (чтобы не создавать несколько)
-    private static NotificationForm activeNotification = null;
 
-    // Главная точка входа в приложение
-    // [STAThread] — обязательно для Windows Forms (работа с GUI в одном потоке)
-    [STAThread]
-    static async Task Main(string[] args)
+    private AppConfig config;
+    private Timer checkTimer;
+    private Ticket[] lastTickets = null;
+    private NotifyIcon trayIcon;
+
+    public MainForm()
     {
-        // Инициализация графической подсистемы Windows Forms
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
+        // Делаем форму полностью невидимой
+        this.ShowInTaskbar = false;
+        this.WindowState = FormWindowState.Minimized;
+        this.Load += MainForm_Load;
+    }
 
-        // Загружаем конфигурацию из файла config.json
-        var config = LoadConfig();
-        if (config == null)
+    private async void MainForm_Load(object sender, EventArgs e)
+    {
+        this.Hide();          // главная форма невидима, приложение живёт в трее
+        InitializeTray();
+
+        config = LoadConfig();
+        if (config == null && !OpenSettings())
         {
-            MessageBox.Show(
-                "Не удалось загрузить config.json.\nУбедитесь, что файл существует и содержит корректные данные.",
-                "Ошибка конфигурации",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+            Application.Exit();   // конфиг нет и настройки отменили
             return;
         }
 
-        // Бесконечный цикл: проверяем тикеты каждую минуту
-        while (true)
+        await CheckTicketsAsync();
+
+        checkTimer = new Timer { Interval = CheckIntervalMs };
+        checkTimer.Tick += async (s, e) => await CheckTicketsAsync();
+        checkTimer.Start();
+    }
+
+    private void InitializeTray()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Настройки…", null, (s, e) =>
         {
-            try
-            {
-                // Формируем тело POST-запроса
-                var formData = new FormUrlEncodedContent(new[]
-                {
-                    // Обязательный параметр: токен API
-                    new KeyValuePair<string, string>("api_token", config.ApiToken),
-                    // Фильтр: статусы "Новый" (8) и "Открыт" (1)
-                    new KeyValuePair<string, string>("fstatus", "8,1"),
-                    // Фильтр: только тикеты, назначенные на меня (агент с ID из config.json)
-                    new KeyValuePair<string, string>("fassigned[0][assignee_id]", config.AgentId.ToString())
-                });
-                // Отправляем запрос к API
-                var response = await client.PostAsync(ApiUrl, formData);
-                // Если запрос успешен (200 OK)
-                if (response.IsSuccessStatusCode)
-                {
-                    // Читаем тело ответа как строку
-                    var responseBody = await response.Content.ReadAsStringAsync();
-                    // Настройки десериализации JSON (регистронезависимость)
-                    var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-                    // Преобразуем JSON в массив объектов Ticket
-                    var tickets = JsonSerializer.Deserialize<Ticket[]>(responseBody, options);
-                    // Если есть тикеты — показываем уведомление
-                    if (tickets != null && tickets.Length > 0)
-                    {
-                        // Формируем текст: список тикетов (ID + сокращённая тема)
-                        var ticketList = string.Join("\n", tickets.Select(t =>
-                            $"# {t.Id} — {Truncate(t.Subject, 35)}"));
-                        // Показываем всплывающее окно
-                        ShowNotification("Новые тикеты:", ticketList, tickets);
-                    }
-                }
-            }
-            catch
-            {
-                // Игнорируем все ошибки (сеть, API, JSON) — продолжаем цикл
-            }
-            // Ждём 60 секунд перед следующей проверкой
-            await Task.Delay(CheckIntervalMs);
+            if (OpenSettings())
+                _ = CheckTicketsAsync();   // сразу проверить с новыми данными
+        });
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Выход", null, (s, e) => Application.Exit());
+
+        trayIcon = new NotifyIcon
+        {
+            Icon = SystemIcons.Application,
+            Text = "Usedesk Checker",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+    }
+
+    // Открывает диалог настроек. true — если сохранили, false — если отменили
+    private bool OpenSettings()
+    {
+        using (var dlg = new SettingsForm(config))
+        {
+            if (dlg.ShowDialog() != DialogResult.OK)
+                return false;
+
+            config = dlg.NewConfig;
+            SaveConfig(config);
+            lastTickets = null;
+            return true;
         }
     }
 
-    // Показывает всплывающее уведомление
-    // Если уже есть активное — обновляет его
-    static void ShowNotification(string title, string message, Ticket[] tickets)
+    private void SaveConfig(AppConfig cfg)
     {
-        // Запускаем в фоновом потоке, чтобы не блокировать основной цикл
-        Task.Run(() =>
+        var options = new JsonSerializerOptions { WriteIndented = true };
+        File.WriteAllText("config.json", JsonSerializer.Serialize(cfg, options));
+    }
+
+    private async Task CheckTicketsAsync()
+    {
+        try
         {
-            try
+            var formData = new FormUrlEncodedContent(new[]
             {
-                // Если уведомление уже открыто — обновляем его содержимое
-                if (activeNotification != null && !activeNotification.IsDisposed)
+                new KeyValuePair<string, string>("api_token", config.ApiToken),
+                new KeyValuePair<string, string>("fstatus", "8,1"),
+                new KeyValuePair<string, string>("fassigned[0][assignee_id]", config.AgentId.ToString())
+            });
+
+            var response = await client.PostAsync(ApiUrl, formData);
+            if (!response.IsSuccessStatusCode) return;
+
+            var responseBody = await response.Content.ReadAsStringAsync();
+            var options = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+            var tickets = JsonSerializer.Deserialize<Ticket[]>(responseBody, options);
+
+            var notification = Application.OpenForms
+                .OfType<NotificationForm>()
+                .FirstOrDefault();
+
+            if (tickets != null && tickets.Length > 0)
+            {
+                if (notification != null)
                 {
-                    // Invoke — безопасный вызов из фонового потока в UI
-                    activeNotification.Invoke((MethodInvoker)delegate
-                    {
-                        // Передаём новые данные
-                        activeNotification.UpdateContent(title, message, tickets);
-                        // Перезапускаем таймер закрытия
-                        activeNotification.RestartTimer();
-                    });
+                    // Окно открыто: обновляем ТОЛЬКО если список изменился
+                    if (!AreTicketsEqual(lastTickets, tickets))
+                        notification.UpdateContent("Новые тикеты:", tickets);
+                    // Иначе не трогаем — окно продолжает висеть
                 }
                 else
                 {
-                    // Создаём новое окно
-                    var notification = new NotificationForm(title, message, tickets);
-                    activeNotification = notification;
-                    // Показываем
-                    notification.Show();
-                    // Цикл для обработки событий Windows (чтобы окно не "висело")
-                    while (!notification.IsDisposed)
-                    {
-                        if (notification.Visible) Application.DoEvents();
-                        Task.Delay(50).Wait();
-                    }
-                    // Очищаем ссылку после закрытия
-                    if (activeNotification == notification)
-                        activeNotification = null;
+                    // Тикеты есть, а окно закрыто — показываем снова
+                    new NotificationForm("Новые тикеты:", tickets).Show();
                 }
+                lastTickets = tickets;
             }
-            catch
+            else
             {
-                // Игнорируем ошибки показа (редко, но бывает)
+                // Открытых тикетов не осталось — закрываем окно
+                notification?.Close();
+                lastTickets = null;
             }
-        });
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Ошибка при проверке тикетов: {ex.Message}");
+        }
     }
 
-    // Обрезает строку, если она длиннее maxLength, добавляя "…"
-    static string Truncate(string value, int maxLength)
+    private bool AreTicketsEqual(Ticket[] oldTickets, Ticket[] newTickets)
+    {
+        if (oldTickets == null) return false;
+        if (oldTickets.Length != newTickets.Length) return false;
+
+        var oldIds = oldTickets.Select(t => t.Id).OrderBy(id => id);
+        var newIds = newTickets.Select(t => t.Id).OrderBy(id => id);
+
+        return oldIds.SequenceEqual(newIds);
+    }
+
+    private string Truncate(string value, int maxLength)
     {
         if (string.IsNullOrEmpty(value)) return "Без темы";
         return value.Length <= maxLength ? value : value.Substring(0, maxLength) + "…";
     }
 
-    // Загружает конфигурацию из файла config.json
-    static AppConfig LoadConfig()
+    private AppConfig LoadConfig()
     {
         const string ConfigFile = "config.json";
 
@@ -176,21 +207,30 @@ public class Program
             return null;
         }
     }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            checkTimer?.Stop();
+            checkTimer?.Dispose();
+            if (trayIcon != null)
+            {
+                trayIcon.Visible = false;
+                trayIcon.Dispose();
+            }
+        }
+        base.Dispose(disposing);
+    }
 }
 
-// Модель тикета — соответствует структуре JSON из Usedesk API
-public class Ticket
+public static class Program
 {
-    public int Id { get; set; }
-    public string Subject { get; set; }
-    public int Client_id { get; set; }
-    public string Client_name { get; set; }
-    public int? Assignee_id { get; set; } // Может быть null (не назначен)
-    public int? Group { get; set; }
-    public int Status { get; set; }
-    public string Created_at { get; set; }
-    public string Last_updated_at { get; set; }
-    public string Last_comment { get; set; }
-    public string Rights { get; set; }
-    public string Remind_at { get; set; }
+    [STAThread]
+    static void Main(string[] args)
+    {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new MainForm());
+    }
 }
