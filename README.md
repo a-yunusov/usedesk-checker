@@ -38,3 +38,12 @@
 | `NotificationForm.cs` | GUI всплывающего уведомления |
 | `config.example.json` | Шаблон конфигурации |
 | `UsedeskChecker.csproj` | Проект .NET 8.0 (WinForms) |
+
+## Сборка .exe
+
+Запустите `publish.bat` или выполните:
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:IncludeNativeLibsForSelfExtract=true -p:PublishTrimmed=true -o publish
+
+Готовый автономный exe — в папке `publish`.
+При первом запуске без `config.json` откроется окно настроек —
+конфиг сохранится рядом с exe.
